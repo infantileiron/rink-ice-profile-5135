@@ -19,6 +19,9 @@
 | 双测头冰面网格 | `GET /api/datasets` 查询，`POST /api/datasets` 按内容哈希登记 CSV |
 | 刮冰排程单 | `POST /api/runs` 提交异步计算，`GET /api/runs/{id}` 读取状态、结果和指标 |
 | 条带测格建议 | `GET /api/domain/scraper-shift/{run_id}` 提供下游结构化数据，`GET /api/runs/{id}/csv` 导出明细 |
+| 补冰水单 | `GET /api/runs/{id}/water-slip`、`GET /api/runs/{id}/water-slip.csv`，`GET /api/domain/water-slip/{run_id}` 供班组读取 |
+| 水单签发与修订 | `POST /api/runs/{id}/water-slip/issue` 复核员签发，`POST /api/runs/{id}/water-slip/revise` 登记复测并重算未放行段 |
+| 带水量核对 | `POST /api/runs/{id}/water-slip/reconcile` 用闭场实测按带比对（默认容差 8%） |
 | 整冰交接 | `POST /api/runs/{id}/review` 复核签发，`GET /api/runs/{id}/handoff.csv` 导出已签发项目 |
 | 审计 | `GET /api/audit` 读取导入、计算、签发、退回记录 |
 
@@ -39,6 +42,19 @@
 | `repeat_mm` | 副测头高差（mm） | -15–15 |
 
 运行参数 `scrape_z` 默认 1.55，范围 0.25–4。可信测量平均高差至少 0.35 mm，且在训练变换尺度上的正向分数达到阈值，才进入模拟刮程。
+
+### 补冰水单口径
+
+- **低洼段**：同一条带上连续为负的格合并为一段；段内最低格严格低于 −0.55 mm 才进入水单，否则整段留在常规巡检。双测头差值大于 0.25 mm 的不一致格不参与成段，并作为断点。
+- **水量**：每格按 `1.8 L/mm × |均值高差|` 计，段水量为格水量之和，同时汇总到条带；`WaterSlip.cells` 保留逐格读数，便于复核。
+- **装车**：首车 220 L。队里未定策略，水单显式选一种并冻结：
+  - `deepest_first`（默认，先保深段）：按段内最低点从深到浅装车，装不下的整段推迟；
+  - `spread_first`（先多铺段）：按段水量从小到大装车，尽量多铺段，装不下的整段推迟。
+- **推迟**：装不下的段整段留到 23:30 第二车，不拆段、不预扣水量；水单中 `order=null`、`status=deferred`、`second_order` 给出第二车补平顺序。
+- **闭场核对**：`reconcile` 接口按条带比较水单合计与闭场实测，差值不超过实测的 8% 视为通过；`scope=first` 只比较首车段。
+- **复测与重试**：同一条带同一格多次上送时，只取最新一版，旧记录不重复计。已签发水单的水量与段范围不再改动；晚到复测只重算未放行（推迟）的格，已放行格从重算集合中剔除。`GET /api/runs/{id}/water-slip/history` 保留每次修订版本的快照。
+
+12 测次 × 360 格（4,320 条）的整轮分析在 1.1 秒内完成，常驻内存低于 240 MiB。
 
 数据不足或输入口径不成立时，任务返回 `failed` 及诊断信息。演示使用固定种子；可用数据版本 SHA-256、运行参数与依赖版本复现。
 

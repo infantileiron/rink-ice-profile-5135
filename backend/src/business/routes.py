@@ -5,8 +5,10 @@ from src.constants.workflow import Decision, Stage
 from src.services import reviews, runs
 
 from .passes import shift_plan
+from .water_routes import router as water_router
 
 router = APIRouter()
+router.include_router(water_router)
 
 
 @router.get("/domain/scraper-shift/{run_id}", summary="读取建议刮程和已签发的连续测格")
